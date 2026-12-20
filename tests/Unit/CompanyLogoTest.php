@@ -1,55 +1,41 @@
 <?php
 
 use App\Http\Services\CompanyLogoService;
-use App\Models\Company;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-uses(TestCase::class, RefreshDatabase::class);
+uses(TestCase::class);
 
-it('returns the stored logo url when a logo path is persisted', function () {
-    config(['filesystems.default' => 'public']);
+it('prefers a stored logo over Brandfetch', function (): void {
+    config(['filesystems.default' => 'public', 'app.brandfetch_api_key' => 'test-client']);
     Storage::fake('public');
 
-    $company = Company::factory()->create([
-        'isin' => 'US1234567890',
-        'has_stored_logo' => true,
-    ]);
-
-    expect($company->logo)->toBe(Storage::disk()->url('logos/US1234567890.png'));
+    expect((new CompanyLogoService)->url('US1234567890', hasStoredLogo: true))
+        ->toBe(Storage::disk()->url('logos/US1234567890.png'));
 });
 
-it('returns the brandfetch logo url when no stored logo exists', function () {
+it('returns the Brandfetch URL when no stored logo exists', function (): void {
     config(['app.brandfetch_api_key' => 'test-client']);
 
-    $company = Company::factory()->create([
-        'isin' => 'US1234567890',
-    ]);
-
-    expect($company->logo)->toBe('https://cdn.brandfetch.io/US1234567890/fallback/404?c=test-client');
+    expect((new CompanyLogoService)->url('US1234567890'))
+        ->toBe('https://cdn.brandfetch.io/US1234567890/fallback/404?c=test-client');
 });
 
-it('stores the logo path on the company when persisting a fetched logo', function () {
-    config(['filesystems.default' => 'public']);
-    Storage::fake('public');
-    Http::fake([
-        'https://example.com/logo.png' => Http::response('logo-binary'),
-    ]);
+it('skips Brandfetch without a client ID', function (): void {
+    config(['app.brandfetch_api_key' => null]);
 
-    $company = Company::factory()->create([
-        'isin' => 'US1234567890',
-    ]);
-
-    $service = new CompanyLogoService($company);
-
-    $reflection      = new ReflectionClass($service);
-    $logoUrlProperty = $reflection->getProperty('logoUrl');
-    $logoUrlProperty->setValue($service, 'https://example.com/logo.png');
-
-    $service->storeLogo();
-
-    expect($company->fresh()->has_stored_logo)->toBeTrue();
-    Storage::disk()->assertExists('logos/US1234567890.png');
+    expect((new CompanyLogoService)->url('US1234567890'))->toBeNull();
 });
+
+it('skips Brandfetch during local development', function (): void {
+    $this->app->detectEnvironment(fn (): string => 'local');
+    config(['app.brandfetch_api_key' => 'test-client']);
+
+    expect((new CompanyLogoService)->url('US1234567890'))->toBeNull();
+});
+
+it('ignores missing and malformed identifiers', function (?string $isin): void {
+    config(['app.brandfetch_api_key' => 'test-client']);
+
+    expect((new CompanyLogoService)->url($isin))->toBeNull();
+})->with([null, '', 'N/A', '000000000']);

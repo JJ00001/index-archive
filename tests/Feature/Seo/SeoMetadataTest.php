@@ -1,14 +1,10 @@
 <?php
 
-use App\Models\Company;
-use App\Models\Country;
-use App\Models\Exchange;
-use App\Models\Index;
-use App\Models\IndexProvider;
-use App\Models\Sector;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 
-beforeEach(function () {
+beforeEach(function (): void {
     config([
         'app.url' => 'https://indexarchive.org',
     ]);
@@ -17,7 +13,7 @@ beforeEach(function () {
     URL::forceScheme('https');
 });
 
-function getSeoPage(string $uri)
+function getSeoPage(string $uri): TestResponse
 {
     return test()
         ->withServerVariables([
@@ -27,10 +23,13 @@ function getSeoPage(string $uri)
         ->get($uri);
 }
 
-it('renders homepage seo metadata', function () {
+it('renders homepage seo metadata', function (): void {
     $response = getSeoPage('/');
 
-    $response->assertOk();
+    $response->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('Dashboard')
+        ->missing('indices')
+    );
     $response->assertSee('<title data-inertia>Track global index composition - IndexArchive</title>', false);
     $response->assertSee('<meta name="description" content="IndexArchive tracks how major market indices change over time across countries, sectors, and companies.">',
         false);
@@ -38,91 +37,28 @@ it('renders homepage seo metadata', function () {
     $response->assertSee('<meta name="robots" content="max-snippet:-1,max-image-preview:large,max-video-preview:-1">',
         false);
     $response->assertSee('favicon.svg', false);
+    $response->assertDontSee('fonts.bunny.net');
 });
 
-it('renders companies index seo metadata', function () {
-    $response = getSeoPage('/companies');
-
-    $response->assertOk();
-    $response->assertSee('<title data-inertia>Browse companies - IndexArchive</title>', false);
-    $response->assertSee('Explore companies that appear in tracked market indices and compare their sector, country, and exchange footprint.',
-        false);
-    $response->assertSee('href="https://indexarchive.org/companies"', false);
-});
-
-it('renders indices index seo metadata', function () {
-    $response = getSeoPage('/indices');
-
-    $response->assertOk();
-    $response->assertSee('<title data-inertia>Browse indices - IndexArchive</title>', false);
-    $response->assertSee('Explore tracked market indices and compare their providers, constituents, sector weights, and country exposure.',
-        false);
-    $response->assertSee('href="https://indexarchive.org/indices"', false);
-});
-
-it('renders company detail seo metadata', function () {
-    $company = Company::factory()
-        ->for(Sector::factory()->state(['name' => 'Technology']))
-        ->for(Country::factory()->state(['name' => 'United States']))
-        ->for(Exchange::factory()->state(['name' => 'NASDAQ']))
-        ->create([
-            'name' => 'Apple',
-            'ticker' => 'AAPL',
-        ]);
-
-    $response = getSeoPage('/companies/'.$company->id);
-
-    $response->assertOk();
-    $response->assertSee('<title data-inertia>Apple - IndexArchive</title>', false);
-    $response->assertSee('Apple (AAPL) is a Technology company listed on NASDAQ in United States. Explore its index memberships and market footprint on IndexArchive.',
-        false);
-    $response->assertSee('href="https://indexarchive.org/companies/'.$company->id.'"', false);
-    $response->assertSee('"@type":"BreadcrumbList"', false);
-    $response->assertSee('https:\/\/indexarchive.org\/companies', false);
-});
-
-it('renders index detail seo metadata', function () {
-    $index = Index::factory()
-        ->for(IndexProvider::factory()->state(['name' => 'MSCI']))
-        ->create([
-            'name' => 'MSCI World',
-            'currency' => 'USD',
-        ]);
-
-    $response = getSeoPage('/indices/'.$index->id);
-
-    $response->assertOk();
-    $response->assertSee('<title data-inertia>MSCI World - IndexArchive</title>', false);
-    $response->assertSee('MSCI World is managed by MSCI reported in USD with 0 current holdings. Explore its constituents, sector allocation, country exposure, and recent composition changes on IndexArchive.',
-        false);
-    $response->assertSee('href="https://indexarchive.org/indices/'.$index->id.'"', false);
-    $response->assertSee('"@type":"BreadcrumbList"', false);
-    $response->assertSee('https:\/\/indexarchive.org\/indices', false);
-});
-
-it('marks query variants as noindex follow', function () {
-    $response = getSeoPage('/companies?sort=-name');
+it('marks query variants as noindex follow', function (): void {
+    $response = getSeoPage('/?ref=test');
 
     $response->assertOk();
     $response->assertSee('<meta name="robots" content="noindex,follow">', false);
-    $response->assertSee('href="https://indexarchive.org/companies"', false);
+    $response->assertSee('href="https://indexarchive.org"', false);
 });
 
-it('renders a sitemap for the public pages', function () {
-    $company = Company::factory()->create();
-    $index = Index::factory()->create();
-
+it('renders a sitemap for the public pages', function (): void {
     $response = getSeoPage('/sitemap.xml');
 
     $response->assertOk();
     $response->assertHeader('content-type', 'text/xml; charset=UTF-8');
-    $response->assertSee('https://indexarchive.org', false);
-    $response->assertSee('https://indexarchive.org/companies', false);
-    $response->assertDontSee('https://indexarchive.org/companies/'.$company->id, false);
-    $response->assertSee('https://indexarchive.org/indices/'.$index->id, false);
+    $response->assertSee('<loc>https://indexarchive.org</loc>', false);
+    $response->assertDontSee('/companies');
+    $response->assertDontSee('/indices');
 });
 
-it('ships a crawlable robots file', function () {
+it('ships a crawlable robots file', function (): void {
     $robots = file_get_contents(public_path('robots.txt'));
 
     expect($robots)->toContain('Allow: /')
