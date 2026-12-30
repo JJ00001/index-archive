@@ -1,5 +1,9 @@
 # Repository Guidelines
 
+## Domain Language
+
+- Use the English terms from `GLOSSARY.md` consistently, including in German conversations and documentation.
+
 ## Project Structure & Module Organization
 
 - `app/`: Laravel backend services, models, and import logic. Key import services live under
