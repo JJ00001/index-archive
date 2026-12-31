@@ -12,12 +12,10 @@ use UnexpectedValueException;
 
 class ImportUrthSnapshotAction
 {
-    private const SERIES_ID = 'S000035395';
-
     public function handle(string $path): EquitySnapshot
     {
         $archive = new NportArchive($path);
-        $filing = $archive->filing(self::SERIES_ID);
+        $filing = $archive->filing(Etf::URTH_SERIES_ID);
         $existing = EquitySnapshot::where('accession_number', $filing['accession_number'])->first();
         if ($existing) {
             return $existing;
@@ -26,7 +24,7 @@ class ImportUrthSnapshotAction
         $holdings = $archive->equities($filing['accession_number']);
 
         return DB::transaction(function () use ($filing, $holdings): EquitySnapshot {
-            $etf = Etf::firstOrCreate(['sec_series_id' => self::SERIES_ID], [
+            $etf = Etf::firstOrCreate(['sec_series_id' => Etf::URTH_SERIES_ID], [
                 'name' => $filing['name'], 'ticker' => 'URTH',
             ]);
 
