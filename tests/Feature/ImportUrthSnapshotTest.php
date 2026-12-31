@@ -7,10 +7,14 @@ use App\Models\EtfHolding;
 use App\Models\Security;
 use Illuminate\Support\Facades\Storage;
 
+beforeEach(function (): void {
+    Storage::fake('nport');
+});
+
 function urthArchive(array $overrides = []): string
 {
     $tables = array_replace_recursive(require __DIR__.'/../Fixtures/urth.php', $overrides);
-    $path = Storage::fake('nport')->path('urth.zip');
+    $path = Storage::disk('nport')->path($tables['SUBMISSION'][1][0].'.zip');
     $zip = new ZipArchive;
     $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
     foreach ($tables as $table => $rows) {
@@ -20,6 +24,40 @@ function urthArchive(array $overrides = []): string
 
     return $path;
 }
+
+it('imports multiple archives in either order and skips repeated filings', function (bool $backfill): void {
+    $november = '0001410368-26-006941';
+    $older = urthArchive([
+        'FUND_REPORTED_INFO' => [2 => [0 => $november]],
+        'SUBMISSION' => [1 => [0 => $november, 1 => '23-JAN-2026', 4 => '30-NOV-2025']],
+        'FUND_REPORTED_HOLDING' => [1 => [0 => $november, 2 => 'Older name', 3 => '5.007392365526']],
+    ]);
+    $newer = urthArchive();
+
+    $paths = $backfill ? [$newer, $older] : [$older, $newer];
+    $this->artisan('nport:import-urth', ['archive' => $paths])->assertSuccessful();
+    $this->artisan('nport:import-urth', ['archive' => $paths])
+        ->expectsOutputToContain('already imported')
+        ->assertSuccessful();
+
+    $apple = Security::where('isin', 'US0378331005')->sole();
+    $snapshots = Etf::sole()->equitySnapshots()->orderBy('report_date')->get();
+    expect($snapshots)->toHaveCount(2)
+        ->and($apple->display_name)->toBe('Apple Inc')
+        ->and($snapshots[0]->etfHoldings()->whereBelongsTo($apple)->sole()->reported_weight)->toBe('0.05007392365526')
+        ->and($snapshots[1]->etfHoldings()->whereBelongsTo($apple)->sole()->reported_weight)->toBe('0.04583218266946');
+})->with(['oldest first' => false, 'newest first' => true]);
+
+it('reports a failed archive and continues with the next one', function (): void {
+    $missing = Storage::disk('nport')->path('missing.zip');
+
+    $this->artisan('nport:import-urth', ['archive' => [$missing, urthArchive()]])
+        ->expectsOutputToContain('missing.zip')
+        ->expectsOutputToContain('Imported URTH 2026-02-28')
+        ->assertFailed();
+
+    expect(EquitySnapshot::sole()->etfHoldings()->count())->toBe(3);
+});
 
 it('imports URTH equities once, including preferred shares and a holding without an ISIN', function (): void {
     $archive = ['archive' => urthArchive()];
