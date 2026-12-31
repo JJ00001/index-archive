@@ -30,6 +30,8 @@ it('defaults to the latest URTH snapshot and ranks individual securities by repo
 
     $this->get(route('home'))->assertInertia(fn (Assert $page) => $page
         ->component('Dashboard')
+        ->where('etfId', $urth->id)
+        ->where('holdings.0.securityId', $apple->id)
         ->where('reportDates', ['2026-02-28', '2025-11-30'])
         ->where('reportDate', '2026-02-28')
         ->has('holdings', 2)

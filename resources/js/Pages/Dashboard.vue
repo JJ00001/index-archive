@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { router } from '@inertiajs/vue3'
-import { computed, ref, watch } from 'vue'
+import { Link, router, useRemember } from '@inertiajs/vue3'
+import { computed, toRefs, unref, watch } from 'vue'
+import { route } from 'ziggy-js'
+import { weight } from '../lib/weight'
 
 type Holding = {
+  securityId: number
   rank: number
   displayName: string
   isin: string | null
@@ -10,13 +13,13 @@ type Holding = {
 }
 
 const props = defineProps<{
+  etfId: number | null
   reportDates: string[]
   reportDate: string | null
   holdings: Holding[]
 }>()
 
-const search = ref('')
-const page = ref(1)
+const { search, page } = toRefs(unref(useRemember({ search: '', page: 1 })))
 const pageSize = 50
 const matches = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -34,11 +37,6 @@ function changeDate(event: Event) {
   const date = (event.target as HTMLSelectElement).value
   router.get(route('home'), { date }, { preserveState: true })
 }
-
-function weight(fraction: string) {
-  const percent = Number(fraction) * 100
-  return percent > 0 && percent < 0.0001 ? '<0.0001%' : percent.toFixed(4) + '%'
-}
 </script>
 
 <template>
@@ -47,7 +45,7 @@ function weight(fraction: string) {
     <h1 class="mt-6 text-3xl font-semibold">MSCI World</h1>
     <p class="mt-1 text-sm text-slate-600">Reference ETF · iShares MSCI World ETF (URTH)</p>
 
-    <p v-if="!reportDate" class="mt-8">No Equity Snapshots available yet.</p>
+    <p v-if="!etfId" class="mt-8">No Equity Snapshots available yet.</p>
     <template v-else>
       <div class="my-6 flex flex-wrap items-end gap-4">
         <label class="grid gap-1 text-sm">
@@ -82,10 +80,11 @@ function weight(fraction: string) {
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-200">
-          <tr v-for="holding in rows" :key="holding.rank">
+          <tr v-for="holding in rows" :key="holding.securityId">
             <td class="py-3 text-slate-600">{{ holding.rank }}</td>
             <td class="pr-2">
-              {{ holding.displayName }}
+              <Link :href="route('etfs.securities.show', { etf: etfId, security: holding.securityId })"
+                class="text-blue-700 hover:underline">{{ holding.displayName }}</Link>
               <span class="block font-mono text-xs text-slate-600 sm:hidden">{{ holding.isin ?? 'No ISIN' }}</span>
             </td>
             <td class="hidden font-mono text-xs text-slate-600 sm:table-cell">{{ holding.isin ?? 'No ISIN' }}</td>
