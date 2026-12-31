@@ -1,0 +1,32 @@
+<?php
+
+$accession = '0001410368-26-039490';
+
+return [
+    'FUND_REPORTED_INFO' => [
+        ['ACCESSION_NUMBER', 'SERIES_NAME', 'SERIES_ID'],
+        ['0000000000-26-000001', 'Unrelated ETF', 'S000000001'],
+        [$accession, 'iShares MSCI World ETF', 'S000035395'],
+    ],
+    'SUBMISSION' => [
+        ['ACCESSION_NUMBER', 'FILING_DATE', 'SUB_TYPE', 'REPORT_ENDING_PERIOD', 'REPORT_DATE'],
+        [$accession, '23-APR-2026', 'NPORT-P', '31-AUG-2026', '28-FEB-2026'],
+    ],
+    'FUND_REPORTED_HOLDING' => [
+        ['ACCESSION_NUMBER', 'HOLDING_ID', 'ISSUER_NAME', 'PERCENTAGE', 'ASSET_CAT'],
+        [$accession, '167714349', 'Apple Inc', '4.583218266946', 'EC'],
+        [$accession, '167712935', 'CONTRA CYBERARK SOFTWA', '.002657882751', 'EC'],
+        [$accession, '3', 'Volkswagen AG', '.027302119705', 'EP'],
+        [$accession, '4', 'Short-term investment', '1', 'STIV'],
+        [$accession, '5', 'Debt', '2', 'DE'],
+        ['0000000000-26-000001', '6', 'Unrelated equity', '50', 'EC'],
+    ],
+    'IDENTIFIERS' => [
+        ['HOLDING_ID', 'IDENTIFIER_ISIN', 'OTHER_IDENTIFIER'],
+        ['3', 'DE0007664039', ''],
+        ['167712935', '', 'BYDYZYG98'],
+        ['167714349', 'US0378331005', ''],
+        ['167714349', 'N/A', ''],
+        ['6', 'US0378331005', ''],
+    ],
+];
