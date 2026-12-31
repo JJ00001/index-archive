@@ -9,25 +9,29 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use UnexpectedValueException;
 
-#[Signature('nport:import-urth {archive : Path to a local SEC N-PORT ZIP}')]
-#[Description('Import one URTH Equity Snapshot from an N-PORT archive')]
+#[Signature('nport:import-urth {archive* : Paths to local SEC N-PORT ZIPs}')]
+#[Description('Import URTH Equity Snapshots from one or more N-PORT archives')]
 class ImportUrthSnapshot extends Command
 {
     public function handle(ImportUrthSnapshotAction $import): int
     {
-        try {
-            $snapshot = $import->handle($this->argument('archive'));
-        } catch (UnexpectedValueException|MathException $exception) {
-            $this->error($exception->getMessage());
+        $status = self::SUCCESS;
+        foreach ((array) $this->argument('archive') as $path) {
+            try {
+                $snapshot = $import->handle($path);
+            } catch (UnexpectedValueException|MathException $exception) {
+                $this->error(basename($path).': '.$exception->getMessage());
+                $status = self::FAILURE;
 
-            return self::FAILURE;
+                continue;
+            }
+
+            $date = $snapshot->report_date->toDateString();
+            $this->info($snapshot->wasRecentlyCreated
+                ? "Imported URTH {$date} with {$snapshot->etfHoldings()->count()} ETF Holdings."
+                : "URTH {$date} already imported.");
         }
 
-        $date = $snapshot->report_date->toDateString();
-        $this->info($snapshot->wasRecentlyCreated
-            ? "Imported URTH {$date} with {$snapshot->etfHoldings()->count()} ETF Holdings."
-            : "URTH {$date} already imported.");
-
-        return self::SUCCESS;
+        return $status;
     }
 }
