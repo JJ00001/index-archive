@@ -14,6 +14,8 @@ class Etf extends Model
     /** @use HasFactory<EtfFactory> */
     use HasFactory;
 
+    public const URTH_SERIES_ID = 'S000035395';
+
     public function equitySnapshots(): HasMany
     {
         return $this->hasMany(EquitySnapshot::class);
