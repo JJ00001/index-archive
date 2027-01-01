@@ -100,6 +100,39 @@ it('preserves the latest display name when importing another date', function (st
     'newer filing' => ['2025-11-30', 'Apple Inc'],
 ]);
 
+it('combines long Reported Positions across currencies without rounding or double counting identifiers', function (): void {
+    $path = urthArchive([
+        'FUND_REPORTED_HOLDING' => [
+            1 => [2 => 'Smurfit WestRock PLC', 3 => '.016115516526', 6 => 'GBP'],
+            2 => [2 => 'SMURFIT WESTROCK PLC', 3 => '.018107493976'],
+        ],
+        'IDENTIFIERS' => [
+            2 => [1 => 'IE00028FXN24'],
+            3 => [1 => 'IE00028FXN24'],
+            4 => [1 => 'IE00028FXN24'],
+        ],
+    ]);
+
+    $snapshot = (new ImportUrthSnapshotAction)->handle($path);
+    $security = Security::where('isin', 'IE00028FXN24')->sole();
+
+    expect($snapshot->etfHoldings()->count())->toBe(2)
+        ->and($security->display_name)->toBe('Smurfit WestRock PLC')
+        ->and($security->etfHoldings()->sole()->reported_weight)->toBe('0.00034223010502');
+});
+
+it('keeps Reported Positions without an ISIN separate even when their names match', function (): void {
+    $path = urthArchive([
+        'FUND_REPORTED_HOLDING' => [2 => [2 => 'Apple Inc']],
+        'IDENTIFIERS' => [3 => [1 => '']],
+    ]);
+
+    $snapshot = (new ImportUrthSnapshotAction)->handle($path);
+
+    expect($snapshot->etfHoldings()->count())->toBe(3)
+        ->and(Security::whereNull('isin')->count())->toBe(2);
+});
+
 it('leaves no partial snapshot for an unusable filing', function (array $changes): void {
     $this->artisan('nport:import-urth', ['archive' => urthArchive($changes)])->assertFailed();
 
@@ -113,10 +146,14 @@ it('leaves no partial snapshot for an unusable filing', function (array $changes
     'amendment' => [['SUBMISSION' => [1 => [2 => 'NPORT-P/A']]]],
     'invalid report date' => [['SUBMISSION' => [1 => [4 => '31-FEB-2026']]]],
     'missing ISIN column' => [['IDENTIFIERS' => [0 => [1 => 'UNKNOWN']]]],
-    'extra field in holding' => [['FUND_REPORTED_HOLDING' => [1 => [5 => 'extra']]]],
+    'extra field in holding' => [['FUND_REPORTED_HOLDING' => [1 => [7 => 'extra']]]],
     'invalid percentage' => [['FUND_REPORTED_HOLDING' => [2 => [3 => 'N/A']]]],
     'conflicting identifiers' => [['IDENTIFIERS' => [4 => [1 => 'DE0007664039']]]],
-    'duplicate security' => [['IDENTIFIERS' => [1 => [1 => 'US0378331005']]]],
+    'conflicting equity categories' => [['IDENTIFIERS' => [1 => [1 => 'US0378331005']], 'FUND_REPORTED_HOLDING' => [3 => [2 => 'Apple Inc']]]],
+    'conflicting names' => [['IDENTIFIERS' => [2 => [1 => 'US0378331005']]]],
+    'conflicting directions' => [['IDENTIFIERS' => [2 => [1 => 'US0378331005']], 'FUND_REPORTED_HOLDING' => [2 => [2 => 'Apple Inc', 5 => 'Short']]]],
+    'duplicate position ID' => [['FUND_REPORTED_HOLDING' => [2 => [1 => '167714349']]]],
+    'negative weight hidden by aggregation' => [['IDENTIFIERS' => [2 => [1 => 'US0378331005']], 'FUND_REPORTED_HOLDING' => [2 => [2 => 'Apple Inc', 3 => '-1']]]],
 ]);
 
 it('refuses to replace a different filing for the same report date', function (): void {
