@@ -42,13 +42,17 @@ The name used for a **Security** in a particular **Filing**. A difference in spe
 
 The **Reported Name** from the latest **Report Date** on which the **Security** appears in the available **Equity Snapshots**. This name also identifies the **Security** in earlier snapshots.
 
+**Reported Position**
+
+An individual position disclosed in a **Filing**. An **ETF** can report several positions in the same **Security**, even in different currencies.
+
 **ETF Holding**
 
-A position in a **Security** reported by an **ETF** for a particular **Report Date**. A position can be reported without an **ISIN**.
+An **ETF**’s total position in one **Security** on a **Report Date**. **Reported Positions** without an **ISIN** remain separate because their identity is uncertain.
 
 **Reported Weight**
 
-The value of an **ETF Holding** as a percentage of the fund’s net assets, as reported in the **Filing**. The denominator includes the entire fund even when only common and preferred equities are shown.
+The value of an **ETF Holding** as a percentage of the fund’s net assets. When several **Reported Positions** make up one **ETF Holding**, their percentages add up to its **Reported Weight**.
 
 _Avoid_ “index weight”.
 
@@ -78,7 +82,7 @@ The reported portfolio of one **ETF** as of one **Report Date**. A confirmed **A
 
 **Equity Snapshot**
 
-The portion of a **Snapshot** covering all reported common and preferred equities. Each position retains its **Reported Weight**.
+The portion of a **Snapshot** covering all reported common and preferred equities. Each **ETF Holding** retains its **Reported Weight** relative to the entire fund.
 
 **Holding Rank**
 

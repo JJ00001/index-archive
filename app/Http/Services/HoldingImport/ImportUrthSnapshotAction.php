@@ -44,9 +44,6 @@ class ImportUrthSnapshotAction
     private function storeHoldings(EquitySnapshot $snapshot, array $holdings): void
     {
         $identified = collect($holdings)->whereNotNull('isin');
-        if ($duplicate = $identified->duplicatesStrict('isin')->first()) {
-            throw new UnexpectedValueException("Duplicate ISIN in Equity Snapshot: {$duplicate}");
-        }
 
         $securities = Security::whereIn('isin', $identified->pluck('isin'));
         $newer = (clone $securities)->whereHas('etfHoldings.equitySnapshot', function (Builder $query) use ($snapshot): void {

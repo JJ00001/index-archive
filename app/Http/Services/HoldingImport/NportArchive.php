@@ -47,44 +47,82 @@ class NportArchive
     public function equities(string $accession): array
     {
         $rows = $this->rows('FUND_REPORTED_HOLDING', 'ACCESSION_NUMBER', [$accession => true],
-            'HOLDING_ID', 'ASSET_CAT', 'ISSUER_NAME', 'PERCENTAGE');
+            'HOLDING_ID', 'ASSET_CAT', 'ISSUER_NAME', 'PERCENTAGE', 'PAYOFF_PROFILE');
 
-        $holdings = [];
+        $positions = [];
         foreach ($rows as $row) {
             if (! in_array($row['ASSET_CAT'], ['EC', 'EP'], true)) {
                 continue;
             }
 
             $id = $row['HOLDING_ID'];
-            if (isset($holdings[$id]) || ! ctype_digit($id) || trim($row['ISSUER_NAME']) === '') {
-                throw new UnexpectedValueException("Invalid or duplicate ETF Holding: {$id}");
+            if (isset($positions[$id]) || ! ctype_digit($id) || trim($row['ISSUER_NAME']) === '') {
+                throw new UnexpectedValueException("Invalid or duplicate Reported Position: {$id}");
             }
 
-            $holdings[$id] = [
+            $weight = BigDecimal::of($row['PERCENTAGE'])->dividedBy(100, 14);
+            if ($weight->isNegative() || $weight->isGreaterThan(1)) {
+                throw new UnexpectedValueException("Invalid percentage for Reported Position {$id}.");
+            }
+
+            $positions[$id] = [
+                'category' => $row['ASSET_CAT'],
+                'direction' => $row['PAYOFF_PROFILE'],
                 'display_name' => $row['ISSUER_NAME'],
-                'reported_weight' => (string) BigDecimal::of($row['PERCENTAGE'])->dividedBy(100, 14),
+                'reported_weight' => (string) $weight,
                 'isin' => null,
             ];
         }
 
-        if (! $holdings) {
+        if (! $positions) {
             throw new UnexpectedValueException("No equities found for {$accession}.");
         }
 
-        foreach ($this->rows('IDENTIFIERS', 'HOLDING_ID', $holdings, 'IDENTIFIER_ISIN') as $row) {
+        foreach ($this->rows('IDENTIFIERS', 'HOLDING_ID', $positions, 'IDENTIFIER_ISIN') as $row) {
             $id = $row['HOLDING_ID'];
             $isin = trim($row['IDENTIFIER_ISIN']);
             if ($isin === '' || $isin === 'N/A') {
                 continue;
             }
-            if (! preg_match('/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/', $isin) || ! in_array($holdings[$id]['isin'], [null, $isin], true)) {
-                throw new UnexpectedValueException("Invalid or conflicting ISIN for ETF Holding {$id}.");
+            if (! preg_match('/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/', $isin) || ! in_array($positions[$id]['isin'], [null, $isin], true)) {
+                throw new UnexpectedValueException("Invalid or conflicting ISIN for Reported Position {$id}.");
             }
 
-            $holdings[$id]['isin'] = $isin;
+            $positions[$id]['isin'] = $isin;
+        }
+
+        return $this->buildEtfHoldings($positions);
+    }
+
+    private function buildEtfHoldings(array $positions): array
+    {
+        $holdings = [];
+        foreach ($positions as $id => $position) {
+            $key = $position['isin'] ?? $id;
+            if (! isset($holdings[$key])) {
+                $holdings[$key] = $position;
+
+                continue;
+            }
+
+            $holdings[$key] = $this->mergeReportedPositionIntoHolding($holdings[$key], $position);
         }
 
         return $holdings;
+    }
+
+    private function mergeReportedPositionIntoHolding(array $holding, array $position): array
+    {
+        if ($holding['direction'] !== 'Long' || $position['direction'] !== 'Long'
+            || $holding['category'] !== $position['category']
+            || strcasecmp($holding['display_name'], $position['display_name']) !== 0) {
+            throw new UnexpectedValueException("Conflicting Reported Positions for ISIN {$holding['isin']}.");
+        }
+
+        $holding['reported_weight'] = (string) BigDecimal::of($holding['reported_weight'])
+            ->plus($position['reported_weight']);
+
+        return $holding;
     }
 
     private function rows(string $table, string $key, array $keys, string ...$required): array
