@@ -13,7 +13,7 @@ class DashboardController extends Controller
 {
     public function index(Request $request): Response
     {
-        $snapshots = EquitySnapshot::whereRelation('etf', 'sec_series_id', Etf::URTH_SERIES_ID)
+        $snapshots = EquitySnapshot::whereRelation('etf', 'sec_series_id', Etf::SERIES_IDS['URTH'])
             ->latest('report_date')
             ->get(['id', 'etf_id', 'report_date'])
             ->keyBy(fn (EquitySnapshot $snapshot): string => $snapshot->report_date->toDateString());

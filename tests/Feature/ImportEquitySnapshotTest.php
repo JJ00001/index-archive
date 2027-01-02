@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Services\HoldingImport\ImportUrthSnapshotAction;
+use App\Http\Services\HoldingImport\ImportEquitySnapshotAction;
 use App\Models\EquitySnapshot;
 use App\Models\Etf;
 use App\Models\EtfHolding;
@@ -11,9 +11,9 @@ beforeEach(function (): void {
     Storage::fake('nport');
 });
 
-function urthArchive(array $overrides = []): string
+function nportArchive(array $overrides = []): string
 {
-    $tables = array_replace_recursive(require __DIR__.'/../Fixtures/urth.php', $overrides);
+    $tables = array_replace_recursive(require __DIR__.'/../Fixtures/nport.php', $overrides);
     $path = Storage::disk('nport')->path($tables['SUBMISSION'][1][0].'.zip');
     $zip = new ZipArchive;
     $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -27,16 +27,16 @@ function urthArchive(array $overrides = []): string
 
 it('imports multiple archives in either order and skips repeated filings', function (bool $backfill): void {
     $november = '0001410368-26-006941';
-    $older = urthArchive([
+    $older = nportArchive([
         'FUND_REPORTED_INFO' => [2 => [0 => $november]],
         'SUBMISSION' => [1 => [0 => $november, 1 => '23-JAN-2026', 4 => '30-NOV-2025']],
         'FUND_REPORTED_HOLDING' => [1 => [0 => $november, 2 => 'Older name', 3 => '5.007392365526']],
     ]);
-    $newer = urthArchive();
+    $newer = nportArchive();
 
     $paths = $backfill ? [$newer, $older] : [$older, $newer];
-    $this->artisan('nport:import-urth', ['archive' => $paths])->assertSuccessful();
-    $this->artisan('nport:import-urth', ['archive' => $paths])
+    $this->artisan('nport:import', ['ticker' => 'URTH', 'archive' => $paths])->assertSuccessful();
+    $this->artisan('nport:import', ['ticker' => 'URTH', 'archive' => $paths])
         ->expectsOutputToContain('already imported')
         ->assertSuccessful();
 
@@ -48,10 +48,40 @@ it('imports multiple archives in either order and skips repeated filings', funct
         ->and($snapshots[1]->etfHoldings()->whereBelongsTo($apple)->sole()->reported_weight)->toBe('0.04583218266946');
 })->with(['oldest first' => false, 'newest first' => true]);
 
+it('shares a Security across ETFs and only updates its Display Name for a newer Report Date', function (string $date, string $expected): void {
+    $path = nportArchive(['SUBMISSION' => [2 => [4 => $date]]]);
+
+    $this->artisan('nport:import', ['ticker' => 'URTH', 'archive' => [$path]])->assertSuccessful();
+    $this->artisan('nport:import', ['ticker' => 'IVV', 'archive' => [$path]])
+        ->expectsOutputToContain('Imported IVV')
+        ->assertSuccessful();
+
+    $apple = Security::where('isin', 'US0378331005')->sole();
+    $ivv = Etf::where('ticker', 'IVV')->sole();
+
+    expect($ivv->sec_series_id)->toBe('S000004310')
+        ->and($ivv->name)->toBe('iShares Core S&P 500 ETF')
+        ->and($apple->display_name)->toBe($expected)
+        ->and($apple->etfHoldings()->count())->toBe(2)
+        ->and($ivv->equitySnapshots()->sole()->etfHoldings()->sole()->reported_weight)->toBe('0.06500000000000');
+})->with([
+    'older' => ['31-DEC-2025', 'Apple Inc'],
+    'same date' => ['28-FEB-2026', 'Apple Inc'],
+    'newer' => ['31-MAR-2026', 'Apple, Inc.'],
+]);
+
+it('rejects unsupported tickers before importing any data', function (): void {
+    $this->artisan('nport:import', ['ticker' => 'UNKNOWN', 'archive' => [nportArchive()]])
+        ->expectsOutputToContain('Unsupported ETF')
+        ->assertFailed();
+
+    expect(Etf::count())->toBe(0);
+});
+
 it('reports a failed archive and continues with the next one', function (): void {
     $missing = Storage::disk('nport')->path('missing.zip');
 
-    $this->artisan('nport:import-urth', ['archive' => [$missing, urthArchive()]])
+    $this->artisan('nport:import', ['ticker' => 'URTH', 'archive' => [$missing, nportArchive()]])
         ->expectsOutputToContain('missing.zip')
         ->expectsOutputToContain('Imported URTH 2026-02-28')
         ->assertFailed();
@@ -60,13 +90,13 @@ it('reports a failed archive and continues with the next one', function (): void
 });
 
 it('imports URTH equities once, including preferred shares and a holding without an ISIN', function (): void {
-    $archive = ['archive' => urthArchive()];
-    $this->artisan('nport:import-urth', $archive)
+    $archive = ['ticker' => 'URTH', 'archive' => nportArchive()];
+    $this->artisan('nport:import', $archive)
         ->expectsOutput('Imported URTH 2026-02-28 with 3 ETF Holdings.')
         ->assertSuccessful();
     $snapshot = EquitySnapshot::sole();
 
-    $this->artisan('nport:import-urth', $archive)
+    $this->artisan('nport:import', $archive)
         ->expectsOutput('URTH 2026-02-28 already imported.')
         ->assertSuccessful();
 
@@ -89,8 +119,8 @@ it('preserves the latest display name when importing another date', function (st
     $snapshot = EquitySnapshot::factory()->for(Etf::factory()->urth())->create(['report_date' => $date]);
     EtfHolding::factory()->for($snapshot)->for($apple)->create();
 
-    $import = new ImportUrthSnapshotAction;
-    $imported = $import->handle(urthArchive());
+    $import = new ImportEquitySnapshotAction;
+    $imported = $import->handle('URTH', nportArchive());
 
     expect($imported->etf->is($snapshot->etf))->toBeTrue()
         ->and($apple->refresh()->display_name)->toBe($expected)
@@ -101,7 +131,7 @@ it('preserves the latest display name when importing another date', function (st
 ]);
 
 it('combines long Reported Positions across currencies without rounding or double counting identifiers', function (): void {
-    $path = urthArchive([
+    $path = nportArchive([
         'FUND_REPORTED_HOLDING' => [
             1 => [2 => 'Smurfit WestRock PLC', 3 => '.016115516526', 6 => 'GBP'],
             2 => [2 => 'SMURFIT WESTROCK PLC', 3 => '.018107493976'],
@@ -113,7 +143,7 @@ it('combines long Reported Positions across currencies without rounding or doubl
         ],
     ]);
 
-    $snapshot = (new ImportUrthSnapshotAction)->handle($path);
+    $snapshot = (new ImportEquitySnapshotAction)->handle('URTH', $path);
     $security = Security::where('isin', 'IE00028FXN24')->sole();
 
     expect($snapshot->etfHoldings()->count())->toBe(2)
@@ -122,19 +152,19 @@ it('combines long Reported Positions across currencies without rounding or doubl
 });
 
 it('keeps Reported Positions without an ISIN separate even when their names match', function (): void {
-    $path = urthArchive([
+    $path = nportArchive([
         'FUND_REPORTED_HOLDING' => [2 => [2 => 'Apple Inc']],
         'IDENTIFIERS' => [3 => [1 => '']],
     ]);
 
-    $snapshot = (new ImportUrthSnapshotAction)->handle($path);
+    $snapshot = (new ImportEquitySnapshotAction)->handle('URTH', $path);
 
     expect($snapshot->etfHoldings()->count())->toBe(3)
         ->and(Security::whereNull('isin')->count())->toBe(2);
 });
 
 it('leaves no partial snapshot for an unusable filing', function (array $changes): void {
-    $this->artisan('nport:import-urth', ['archive' => urthArchive($changes)])->assertFailed();
+    $this->artisan('nport:import', ['ticker' => 'URTH', 'archive' => nportArchive($changes)])->assertFailed();
 
     expect(Etf::count())->toBe(0)
         ->and(EquitySnapshot::count())->toBe(0)
@@ -158,7 +188,7 @@ it('leaves no partial snapshot for an unusable filing', function (array $changes
 
 it('refuses to replace a different filing for the same report date', function (): void {
     $original = EquitySnapshot::factory()->for(Etf::factory()->urth())->create(['report_date' => '2026-02-28']);
-    $this->artisan('nport:import-urth', ['archive' => urthArchive()])->assertFailed();
+    $this->artisan('nport:import', ['ticker' => 'URTH', 'archive' => nportArchive()])->assertFailed();
 
     expect(EquitySnapshot::sole()->accession_number)->toBe($original->accession_number);
 });
