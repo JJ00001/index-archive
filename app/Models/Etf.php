@@ -14,7 +14,10 @@ class Etf extends Model
     /** @use HasFactory<EtfFactory> */
     use HasFactory;
 
-    public const URTH_SERIES_ID = 'S000035395';
+    public const SERIES_IDS = [
+        'URTH' => 'S000035395',
+        'IVV' => 'S000004310',
+    ];
 
     public function equitySnapshots(): HasMany
     {

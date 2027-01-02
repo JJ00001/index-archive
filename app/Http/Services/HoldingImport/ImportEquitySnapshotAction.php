@@ -10,12 +10,13 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use UnexpectedValueException;
 
-class ImportUrthSnapshotAction
+class ImportEquitySnapshotAction
 {
-    public function handle(string $path): EquitySnapshot
+    public function handle(string $ticker, string $path): EquitySnapshot
     {
+        $seriesId = Etf::SERIES_IDS[$ticker] ?? throw new UnexpectedValueException("Unsupported ETF: {$ticker}.");
         $archive = new NportArchive($path);
-        $filing = $archive->filing(Etf::URTH_SERIES_ID);
+        $filing = $archive->filing($seriesId);
         $existing = EquitySnapshot::where('accession_number', $filing['accession_number'])->first();
         if ($existing) {
             return $existing;
@@ -23,13 +24,13 @@ class ImportUrthSnapshotAction
 
         $holdings = $archive->equities($filing['accession_number']);
 
-        return DB::transaction(function () use ($filing, $holdings): EquitySnapshot {
-            $etf = Etf::firstOrCreate(['sec_series_id' => Etf::URTH_SERIES_ID], [
-                'name' => $filing['name'], 'ticker' => 'URTH',
+        return DB::transaction(function () use ($filing, $holdings, $seriesId, $ticker): EquitySnapshot {
+            $etf = Etf::firstOrCreate(['sec_series_id' => $seriesId], [
+                'name' => $filing['name'], 'ticker' => $ticker,
             ]);
 
             if ($etf->equitySnapshots()->whereDate('report_date', $filing['report_date'])->exists()) {
-                throw new UnexpectedValueException("A different URTH Filing already exists for {$filing['report_date']}.");
+                throw new UnexpectedValueException("A different {$ticker} Filing already exists for {$filing['report_date']}.");
             }
 
             $snapshot = $etf->equitySnapshots()->create([
@@ -46,11 +47,11 @@ class ImportUrthSnapshotAction
         $identified = collect($holdings)->whereNotNull('isin');
 
         $securities = Security::whereIn('isin', $identified->pluck('isin'));
-        $newer = (clone $securities)->whereHas('etfHoldings.equitySnapshot', function (Builder $query) use ($snapshot): void {
-            $query->whereDate('report_date', '>', $snapshot->report_date);
+        $keepNames = (clone $securities)->whereHas('etfHoldings.equitySnapshot', function (Builder $query) use ($snapshot): void {
+            $query->whereDate('report_date', '>=', $snapshot->report_date);
         })->pluck('isin');
 
-        $names = $identified->keyBy('isin')->except($newer)->select(['isin', 'display_name']);
+        $names = $identified->keyBy('isin')->except($keepNames)->select(['isin', 'display_name']);
         Security::upsert($names->values()->all(), ['isin'], ['display_name']);
         $ids = $securities->pluck('id', 'isin');
 
